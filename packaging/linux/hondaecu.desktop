@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=HondaECU
+Comment=Diagnostic and flashing tool for Honda ECUs
+Exec=hondaecu
+Icon=hondaecu
+Terminal=false
+Categories=Utility;Development;

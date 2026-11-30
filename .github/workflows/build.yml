@@ -1,0 +1,63 @@
+name: Build
+
+on:
+  push:
+    branches: [master, modernize]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Qt runtime libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libusb-1.0-0
+
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      - name: Test
+        run: pytest -q
+
+      - name: Build executable
+        working-directory: packaging
+        run: pyinstaller --noconfirm --clean --distpath ../dist --workpath ../build hondaecu.spec
+
+      - name: Check executable starts
+        run: ./dist/HondaECU --version
+        shell: bash
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HondaECU-${{ runner.os }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Name release files
+        run: |
+          mv HondaECU-Windows/HondaECU.exe HondaECU-${GITHUB_REF_NAME}-windows.exe
+          mv HondaECU-Linux/HondaECU HondaECU-${GITHUB_REF_NAME}-linux
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: HondaECU-*-*

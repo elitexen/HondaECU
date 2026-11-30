@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hondaecu"
+version = "2.0.0"
+description = "A diagnostic and flashing tool for Honda ECUs"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6>=6.6",
+    "pyftdi>=0.55",
+    "pyusb>=1.2",
+    "libusb-package>=1.0.26",
+    "platformdirs>=3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyinstaller>=6.3"]
+
+[project.scripts]
+hondaecu = "hondaecu.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hondaecu = ["images/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

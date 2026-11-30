@@ -1,0 +1,4 @@
+# Give the logged-in user access to FTDI USB adapters (K-line interfaces).
+# Install: sudo cp 70-hondaecu-ftdi.rules /etc/udev/rules.d/
+#          sudo udevadm control --reload-rules && sudo udevadm trigger
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0403", MODE="0660", TAG+="uaccess"

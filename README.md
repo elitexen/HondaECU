@@ -1,25 +1,81 @@
-[![Build Status](https://ci.appveyor.com/api/projects/status/rigvo8jwvgaxcbtp?svg=true)](https://ci.appveyor.com/project/RyanHope/hondaecu)
+[![Build](https://github.com/elitexen/HondaECU/actions/workflows/build.yml/badge.svg)](https://github.com/elitexen/HondaECU/actions/workflows/build.yml)
+
+# HondaECU
+
+A diagnostic and flashing tool for Honda ECUs over the K-line. It runs on Windows and Linux.
+
+* Read and write ECU flash (`.bin` dumps and `.htf` tune files, with checksum fixing)
+* Read, write and format the ECU EEPROM
+* Live data logging
+* Read and clear diagnostic trouble codes
 
 ### Please Donate!
 
-Research and development takes time and money. Since it is my goal to keep this project opensource, if you find this project useful, please consider donating.
+Research and development takes time and money. Since it is my goal to keep this project opensource, if you find this project useful, please consider donating. (Original author: Ryan Hope)
 
 [![paypal](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=XL3H864LE567E)
 
-## Software
+## Installing
+
+Download the latest `HondaECU` build for your platform from the
+[releases](https://github.com/elitexen/HondaECU/releases) page, or from the artifacts of the latest
+[build](https://github.com/elitexen/HondaECU/actions/workflows/build.yml).
+
+HondaECU talks to the adapter's FTDI chip directly through libusb, so the adapter needs a one-time setup:
 
 ### Windows
 
-HondaECU for Windows requires the libusbK driver. Download [Zadig](https://zadig.akeo.ie/) and use it to install the libusbK driver. There is a usage guide on the Zadig website if you need help using it. Once libusbK is installed for your FTDI device, download the latest release of HondaECU.exe.
+The adapter needs the **WinUSB** driver instead of the FTDI serial (VCP) driver:
 
+1. Download and run [Zadig](https://zadig.akeo.ie/).
+2. Choose *Options > List All Devices* and select your FTDI / K-line adapter.
+3. Select **WinUSB** (libusbK also works) and click *Replace Driver*.
+4. Unplug and replug the adapter.
 
-#### From source
+No other DLLs or drivers are needed; libusb is bundled.
 
- https://conda.io/miniconda.html
+### Linux
 
- ```
-pip install -r requirements.txt --user
- ```
+Allow your user to access FTDI adapters with a udev rule, then unplug and replug the adapter:
+
+```
+sudo cp packaging/linux/70-hondaecu-ftdi.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+The kernel's `ftdi_sio` serial driver is detached automatically while HondaECU uses the adapter.
+If the adapter shows up as *no access*, the rule isn't active yet. *Help > USB Setup* in the app
+explains the fix for your platform.
+
+## Running from source
+
+Requires Python 3.10 or newer.
+
+```
+python -m venv .venv
+.venv/bin/pip install -e .          # Windows: .venv\Scripts\pip install -e .
+.venv/bin/hondaecu                   # Windows: .venv\Scripts\hondaecu
+```
+
+On Linux you also need the system libusb (`libusb1` on Fedora, `libusb-1.0-0` on Debian/Ubuntu);
+it is usually installed already.
+
+### Simulator
+
+`hondaecu --simulate` runs the full application against a simulated ECU, with no hardware needed.
+Use *Simulator > ECU powered* (Ctrl+P) to switch the simulated ECU off and on, for example to walk
+through Security Access. The password is the default `HelloHowAreYou`.
+
+### Development
+
+```
+pip install -e ".[dev]"
+pytest                                          # protocol, worker and GUI tests (uses the simulator)
+cd packaging && pyinstaller hondaecu.spec       # build a single-file executable in packaging/dist
+```
+
+GitHub Actions builds and tests on Windows and Linux for every push. Pushing a `v*` tag publishes
+a release.
 
 ## Checksums
 

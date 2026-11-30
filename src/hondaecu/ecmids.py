@@ -188,3 +188,15 @@ ECM_IDs = {
     b"\x01\x02\xde\x05\x01":
         {"model": "CRF 110", "year": "2019", "pn": "38770-KYK-D12"},
 }
+
+
+def lookup(ecmid):
+    """Return (model, part number) for an ECM ID, matching on the first three
+    bytes when there is no exact entry."""
+    if ecmid in ECM_IDs:
+        info = ECM_IDs[ecmid]
+        return "%s (%s)" % (info["model"], info["year"]), info["pn"]
+    for m, info in ECM_IDs.items():
+        if m[:3] == ecmid[:3]:
+            return "%s (%s)" % (info["model"], info["year"]), "-"
+    return "Unknown Model", "-"

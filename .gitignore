@@ -116,3 +116,6 @@ ENV/
 # exceptions
 !requirements.txt
 !requirements-dev.txt
+
+# PyInstaller spec is source
+!packaging/hondaecu.spec
