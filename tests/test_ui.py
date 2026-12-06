@@ -137,6 +137,19 @@ def test_unwritable_image_is_refused(app, window, tmp_path):
     assert "multiple of 128" in page.hint.text()
 
 
+def test_data_page_shows_vfr_tables(app, window):
+    page = window.pages[2]
+    page.on_event("data", (0x16, 28, bytes.fromhex("711605c8190c0000234f040405774ea43b6f4bffff890002b89822c5")))
+    page.on_event("data", (0xD1, 8, bytes.fromhex("71d1060001000000")))
+    page.on_event("data", (0xD0, 22, bytes.fromhex("71d08700000000737200000000000000000000000027")))
+    rows = page.main_group.rows
+    assert page.main_group.title() == "Table 0x16"
+    assert rows["Engine speed"][1].text() == "1480" and rows["Throttle grip"][1].isVisibleTo(page)
+    assert not rows["IACV command"][1].isVisibleTo(page)
+    assert page.switch_group.rows["Gear"][1].text() == "1" and page.switch_group.isEnabled()
+    assert not page.d0_group.isEnabled()          # D0 isn't decoded on ride-by-wire ECUs
+
+
 def test_adapter_problem_banner(app, window):
     window.on_devices([AdapterInfo("1", "FTDI (no access)", problem="Permission denied.")])
     assert window.banner.isVisibleTo(window)

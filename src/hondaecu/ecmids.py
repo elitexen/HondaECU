@@ -2,6 +2,11 @@ ECM_IDs = {
     b"\x01\x00\xaa\x01\x02":
         {"model": "VFR 1200 F", "year": "2010-2011", "pn": "38770-MGE-D02", "checksum": "0x7FFF8",
          "ecmidaddr": "0x7FF5C"},
+    # Read from a bike with calibration MGEA30H; these ID bytes sit at 0x36B57
+    # in the stock 38770-MGE-773 bin (2010 North America) and in no other VFR bin.
+    b"\x01\x00\xaa\x05\x01":
+        {"model": "VFR 1200 F", "year": "2010", "pn": "38770-MGE-773", "checksum": "0x7FFF8",
+         "ecmidaddr": "0x36B57"},
 
 
     b"\x01\x00\x2b\x01\x01":
