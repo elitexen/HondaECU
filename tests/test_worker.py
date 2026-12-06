@@ -175,3 +175,47 @@ def test_transient_usb_error_is_retried(setup):
         assert not any(e == "adapter.error" for e, _ in ev.seen)
     finally:
         SimulatedAdapter._write = orig
+
+
+def test_flash_image_problem():
+    problem = worker_mod.flash_image_problem
+    assert problem(bytes(256), 0) is None
+    assert problem(bytes(0x100000), 0) is None
+    assert "empty" in problem(b"", 0)
+    assert "multiple of 0x10" in problem(bytes(256), 8)
+    assert "multiple of 128" in problem(bytes(200), 0)
+    assert "past 0x100000" in problem(bytes(256), 0x100000 - 128)
+    assert "checksum" in problem(b"\x01" + bytes(255), 0)
+
+
+def test_unwritable_image_is_rejected_before_erase(setup):
+    sim, w, ev = setup
+    ev.wait_for("state", lambda v: v == ECUSTATE.OK)
+    rom = bytes(sim.rom)
+    w.request_write_flash(bytes(200), 0)
+    assert ev.wait_for("write.result").startswith("not written")
+    ev.wait_for("busy", lambda v: v is False)
+    assert bytes(sim.rom) == rom and sim.mode == "normal"
+
+
+def test_adapter_lost_mid_write_is_reported(setup):
+    sim, w, ev = setup
+    ev.wait_for("state", lambda v: v == ECUSTATE.OK)
+    from pyftdi.ftdi import FtdiError
+
+    orig = SimulatedAdapter._write
+
+    def unplugged_during_write(self, data):
+        if bytes(data[:1]) == b"\x7e" and bytes(data[2:4]) == b"\x01\x06":
+            raise FtdiError("UsbError: [Errno 19] No such device (it may have been disconnected)")
+        return orig(self, data)
+
+    image = bytearray(256)
+    SimulatedAdapter._write = unplugged_during_write
+    try:
+        w.request_write_flash(image, 0)
+        assert ev.wait_for("write.result").startswith("failed:")
+        ev.wait_for("busy", lambda v: v is False)
+        ev.wait_for("adapter.error")
+    finally:
+        SimulatedAdapter._write = orig

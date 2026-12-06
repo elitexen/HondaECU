@@ -1,8 +1,9 @@
+import html
 import json
 import os
 import tarfile
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -17,8 +18,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..ecmids import ECM_IDs
+from ..ecmids import ECM_IDs, lookup
 from ..eculib import ECUSTATE, do_validation
+from ..worker import flash_image_problem
 from .common import WRITE_STATES, FilePicker, HexLineEdit, ProgressPanel
 
 READ_FILTER = "ECU dump (*.bin)"
@@ -65,6 +67,7 @@ class FlashPage(QWidget):
         self.byts = None
         self.htfoffset = None
         self.file_status = ""
+        self.ecmid = b""
 
         self.read_radio = QRadioButton("Read from ECU")
         self.write_radio = QRadioButton("Write to ECU")
@@ -149,9 +152,26 @@ class FlashPage(QWidget):
         self.checksum.setEnabled(checked)
         self.validate_file()
 
+    def known_checksum(self):
+        """The checksum address listed for the connected ECU, or None."""
+        cs = ECM_IDs.get(self.ecmid, {}).get("checksum")
+        return int(cs, 16) if cs else None
+
     def set_ecmid(self, ecmid):
-        cs = ECM_IDs.get(ecmid, {}).get("checksum")
-        self.checksum.setPlaceholderText("%s for this ECU" % cs if cs else "e.g. 0x3FFF8")
+        self.ecmid = bytes(ecmid)
+        cs = self.known_checksum()
+        self.checksum.setPlaceholderText("0x%X for this ECU" % cs if cs is not None else "e.g. 0x3FFF8")
+        self.debounce.start()
+
+    def write_offset(self):
+        if self.htfoffset is not None:
+            if isinstance(self.htfoffset, int):
+                return self.htfoffset
+            try:
+                return int(str(self.htfoffset), 16)
+            except ValueError:
+                return None
+        return self.offset.value()
 
     def validate_file(self):
         """Load and check the selected file once, when the inputs change."""
@@ -194,19 +214,27 @@ class FlashPage(QWidget):
             if checksum >= len(byts):
                 self.fileinfo.setText("Checksum location is beyond the end of the file (%d bytes)." % len(byts))
             else:
+                old = byts[checksum] if checksum >= 0 else None
                 _, status, byts = do_validation(byts, len(byts), checksum)
-                self._set_validated(byts, status)
+                note = ""
+                if status == "fixed":
+                    note = " (byte at 0x%X changed from 0x%02X to 0x%02X)" % (checksum, old, byts[checksum])
+                    known = self.known_checksum()
+                    if known is not None and known != checksum:
+                        note += ("<br><span style='color:#d33'>This ECU's checksum is normally at 0x%X. "
+                                 "Fixing the wrong location corrupts the file.</span>" % known)
+                self._set_validated(byts, status, note)
         self.fileinfo.setVisible(bool(self.fileinfo.text()))
         self.refresh()
 
-    def _set_validated(self, byts, status):
+    def _set_validated(self, byts, status, note=""):
         size = "%s bytes (%.0f KB)" % (format(len(byts), ","), len(byts) / 1024)
         if status == "bad":
             self.fileinfo.setText("<span style='color:#d33'>✗ %s, checksum is <b>bad</b></span>. "
                                   "Enable <i>Fix checksum</i> and enter its location to correct it." % size)
         else:
             self.byts = byts
-            self.fileinfo.setText("<span style='color:#2a2'>✓</span> %s, checksum %s" % (size, status))
+            self.fileinfo.setText("<span style='color:#2a2'>✓</span> %s, checksum %s%s" % (size, status, note))
 
     def requirement(self):
         """Why the action button is disabled, or None if it can run."""
@@ -224,8 +252,11 @@ class FlashPage(QWidget):
                 return "Writing requires the ECU to be on (or in recovery/flash mode)."
             if self.byts is None:
                 return "Choose a valid file to write."
-            if self.htfoffset is None and self.offset.value() is None:
+            if self.write_offset() is None:
                 return "Enter a valid start offset."
+            problem = flash_image_problem(self.byts, self.write_offset())
+            if problem:
+                return "Can't write this file: %s." % problem
         return None
 
     def refresh(self):
@@ -267,7 +298,7 @@ class FlashPage(QWidget):
             self.progress.reset("Starting read…")
             self.main.worker.request_read_flash(path, self.offset.value())
         else:
-            offset = int(self.htfoffset, 16) if self.htfoffset is not None else self.offset.value()
+            offset = self.write_offset()
             if not self.confirm_write(offset):
                 return
             self.running = True
@@ -276,11 +307,23 @@ class FlashPage(QWidget):
         self.pending = True
         self.refresh()
 
+    def connected_ecu(self):
+        if self.state != ECUSTATE.OK:
+            return "unknown (the ECU is in %s mode)" % self.state.name.lower().replace("_", " ")
+        if not self.ecmid:
+            return "not identified yet"
+        model, pn = lookup(self.ecmid)
+        return "%s, %s (ECM ID %s)" % (model, pn, " ".join("%02x" % b for b in self.ecmid))
+
     def confirm_write(self, offset):
-        msg = QMessageBox(QMessageBox.Warning, "Write ECU flash",
-                          "Write %s (%d bytes) to the ECU at offset 0x%X?" % (
-                              os.path.basename(self.picker.path()), len(self.byts), offset),
-                          QMessageBox.Cancel, self)
+        text = "Write %s (%d bytes) to the ECU at offset 0x%X?<br><br>Connected ECU: <b>%s</b>" % (
+            html.escape(os.path.basename(self.picker.path())), len(self.byts), offset, self.connected_ecu())
+        known = self.known_checksum()
+        if known is not None and not offset <= known < offset + len(self.byts):
+            text += ("<br><br><span style='color:#d33'><b>Warning:</b> this ECU's checksum is at 0x%X, "
+                     "outside this file. The file may be for a different ECU.</span>" % known)
+        msg = QMessageBox(QMessageBox.Warning, "Write ECU flash", text, QMessageBox.Cancel, self)
+        msg.setTextFormat(Qt.RichText)
         msg.setInformativeText("This erases the ECU first. Do not turn off the ECU or unplug the adapter "
                                "until the write has finished, or the ECU may need recovery.")
         write = msg.addButton("Erase and Write", QMessageBox.DestructiveRole)
@@ -306,5 +349,10 @@ class FlashPage(QWidget):
             QMessageBox.information(self, what + " complete", "%s complete (checksum %s)." % (what, result))
         elif result == "interrupted":
             QMessageBox.warning(self, what + " interrupted", "%s was interrupted." % what)
+        elif what == "Write" and not result.startswith("not written"):
+            QMessageBox.warning(self, "Write failed",
+                                "Write finished with result: %s\n\nThe ECU may have been erased. Keep it powered; "
+                                "once HondaECU reconnects it should show recovery or flash mode, and you can "
+                                "write the file again from there." % result)
         else:
             QMessageBox.warning(self, what + " failed", "%s finished with result: %s" % (what, result))

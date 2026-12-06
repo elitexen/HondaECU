@@ -112,6 +112,9 @@ def test_write_flash(app, window, tmp_path, messages, monkeypatch):
     page.checksum.setText("0x7f8")
     page.validate_file()
     assert page.gobutton.isEnabled(), page.hint.text()
+    assert "changed from 0x00" in page.fileinfo.text()
+    pump(app, lambda: page.ecmid)       # the ECM ID arrives just after the OK state
+    assert "CBR 1000 RR" in page.connected_ecu()
 
     monkeypatch.setattr(page, "confirm_write", lambda offset: True)
     page.on_go()
@@ -120,6 +123,18 @@ def test_write_flash(app, window, tmp_path, messages, monkeypatch):
     pump(app, lambda: any(m[1] == "Write complete" for m in messages))
     pump(app, lambda: not window.busy and window.state == ECUSTATE.OK)
     assert checksum8bitHonda(window.sim.rom) == 0 and window.sim.rom[:256] == bytes(range(256))
+
+
+def test_unwritable_image_is_refused(app, window, tmp_path):
+    pump(app, lambda: window.state == ECUSTATE.OK)
+    path = tmp_path / "odd.bin"
+    path.write_bytes(bytes(200))
+    page = window.pages[0]
+    page.write_radio.setChecked(True)
+    page.picker.set_path(str(path))
+    page.validate_file()
+    assert not page.gobutton.isEnabled()
+    assert "multiple of 128" in page.hint.text()
 
 
 def test_adapter_problem_banner(app, window):

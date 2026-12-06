@@ -19,6 +19,26 @@ log = logging.getLogger(__name__)
 
 REOPEN_DELAY = 2.0
 
+FLASH_BLOCK = 128               # write_flash sends 128-byte (or 64-byte) blocks
+FLASH_ADDR_LIMIT = 0x100000     # block addresses are 16-bit, in 16-byte units
+
+
+def flash_image_problem(data, offset):
+    """Why `data` can't be written at `offset`, or None. These are checked
+    before the ECU is erased: write_flash would otherwise silently drop the
+    tail of the image or fail part way through."""
+    if not data:
+        return "the file is empty"
+    if offset is None or offset < 0 or offset % 16:
+        return "the start offset must be a multiple of 0x10"
+    if len(data) % FLASH_BLOCK:
+        return "the size (%d bytes) is not a multiple of %d bytes" % (len(data), FLASH_BLOCK)
+    if offset + len(data) > FLASH_ADDR_LIMIT:
+        return "it would end past 0x%X, the highest address the flash protocol can reach" % FLASH_ADDR_LIMIT
+    if checksum8bitHonda(data) != 0:
+        return "its checksum is bad"
+    return None
+
 
 def _rate(rate):
     return "%.02fB/s" % rate if rate > 0 else "---"
@@ -416,6 +436,10 @@ class KlineWorker(threading.Thread):
         ret = 1
         self.set_busy(True)
         try:
+            problem = flash_image_problem(data, offset)
+            if problem:
+                self.emit("write.result", "not written: %s" % problem)
+                return ret
             if init:
                 self.do_init_write(recover=recover)
                 time.sleep(0.100)
@@ -423,6 +447,11 @@ class KlineWorker(threading.Thread):
                 ret = self.do_write(data, offset)
             else:
                 self.emit("write.result", "erase failed")
+        except Exception as e:
+            # run() closes the adapter after this; make sure the user hears
+            # that the write stopped part way, not just that the adapter reset.
+            self.emit("write.result", "failed: %s" % e)
+            raise
         finally:
             self.set_busy(False)
         return ret

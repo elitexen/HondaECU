@@ -91,3 +91,27 @@ def test_password_enters_secure_mode(sim, ecu):
     ecu.send_command([0x27], [0xE0] + SIM_PASSWORD[:7])
     ecu.send_command([0x27], [0xE0] + SIM_PASSWORD[7:])
     assert ecu.detect_ecu_state() == ECUSTATE.SECURE
+
+
+def test_validation_does_not_report_unchanged_checksum_as_fixed():
+    data = bytearray(range(16))
+    data[8] = 0
+    data[8] = checksum8bitHonda(data)
+    ok, status, out = do_validation(bytearray(data), 16, 8)
+    assert ok and status == "good" and out == data
+
+
+def test_stale_bytes_do_not_shift_the_reply(ecu):
+    # e.g. a reply that only arrived after its attempt had timed out
+    ecu.dev.rx += bytes([0x02, 0x05, 0x71, 0x00, 0x88])
+    info = ecu.send_command([0x72], [0x71, 0x00])
+    assert info is not None and bytes(info[2][2:7]) == SIM_ECMID
+    assert ecu.dev.stats["retries"] == 0
+
+
+def test_bytes_after_the_reply_frame_are_ignored(sim, ecu, monkeypatch):
+    handle = sim.handle
+    monkeypatch.setattr(sim, "handle", lambda raw: handle(raw) + b"\x55\xaa")
+    info = ecu.send_command([0x72], [0x71, 0x00])
+    assert info is not None and bytes(info[2][2:7]) == SIM_ECMID
+    assert ecu.dev.stats["retries"] == 0

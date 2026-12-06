@@ -80,10 +80,14 @@ def checksum8bit(data):
 
 
 def validate_checksums(byts, nbyts, cksum):
+    """Check the 8-bit sum of `byts`, first correcting the byte at `cksum`
+    (if given). `fixed` is True only if that byte actually had to change."""
     fixed = False
     if 0 <= cksum < nbyts:
-        byts[cksum] = checksum8bitHonda(byts[:cksum] + byts[cksum + 1:])
-        fixed = True
+        value = checksum8bitHonda(byts[:cksum] + byts[cksum + 1:])
+        if byts[cksum] != value:
+            byts[cksum] = value
+            fixed = True
     ret = checksum8bitHonda(byts) == 0
     return ret, fixed, byts
 
@@ -147,14 +151,17 @@ class HondaECU(ECU):
                     break
 
     def send(self, buf, ml):
-        """Send one message and return the ECU's reply (without our echo),
-        or None on timeout."""
+        """Send one message and return the ECU's reply frame (without our
+        echo), or None on timeout."""
         timeout = self.dev.timeout
         msg = bytes(buf)
         mlen = len(msg)
         busy = 0
         while True:
             try:
+                # Drop anything left from an earlier attempt, such as a reply
+                # that arrived after its timeout, so it can't shift this frame.
+                self.dev.purge_buffers()
                 if self.dev._write(msg) != mlen:
                     return None
                 readbuffer = bytearray()
@@ -169,14 +176,14 @@ class HondaECU(ECU):
                     readbuffer += self.dev.payload(self.dev._read())
                     if time.time() - starttime > timeout:
                         return None
-                return bytes(readbuffer[mlen:])
+                if readbuffer[:mlen] != msg:
+                    log.debug("K-line echo differs from what was sent: [%s]", _hex(readbuffer[:mlen]))
+                return bytes(readbuffer[mlen:r])
             except FtdiError as e:
                 code = ftdi_errno(e)
                 if code in BUSY_ERRNOS and busy < MAX_BUSY_RETRIES:
                     busy += 1
                     busy_wait(self.dev)
-                    # Drop any partial echo/reply before resending
-                    self.dev.purge_buffers()
                 elif code is None or code in FATAL_ERRNOS:
                     raise
                 else:
