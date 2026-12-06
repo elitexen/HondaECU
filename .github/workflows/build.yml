@@ -17,9 +17,9 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
 
@@ -41,7 +41,7 @@ jobs:
         run: ./dist/HondaECU --version
         shell: bash
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: HondaECU-${{ runner.os }}
           path: dist/*
@@ -53,11 +53,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
       - name: Name release files
         run: |
           mv HondaECU-Windows/HondaECU.exe HondaECU-${GITHUB_REF_NAME}-windows.exe
           mv HondaECU-Linux/HondaECU HondaECU-${GITHUB_REF_NAME}-linux
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: HondaECU-*-*
